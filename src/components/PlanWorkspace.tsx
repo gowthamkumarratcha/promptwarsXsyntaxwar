@@ -392,6 +392,21 @@ export function PlanWorkspace({
   const v1IssueIdsLower = new Set(
     (auditV1?.issues ?? []).map((i) => i.id.trim().toLowerCase())
   );
+  const matchedFixedIds = new Set<string>();
+  for (const ch of changesMade) {
+    const normalizedId = ch.issueId.trim().toLowerCase();
+    if (v1IssueIdsLower.has(normalizedId)) {
+      matchedFixedIds.add(normalizedId);
+    }
+  }
+  const flaggedCount = auditV1?.issues.length ?? 0;
+  const resolvedCount =
+    auditV1 === null
+      ? 0
+      : matchedFixedIds.size > 0
+        ? Math.min(matchedFixedIds.size, flaggedCount)
+        : Math.min(changesMade.length, flaggedCount);
+
   const extraChanges = changesMade.filter(
     (ch) => !v1IssueIdsLower.has(ch.issueId.trim().toLowerCase())
   );
@@ -521,14 +536,18 @@ export function PlanWorkspace({
               <ShieldAlert className="h-4 w-4 text-[#FF9EB1]" />
             </div>
             <div className="mt-2 font-mono text-lg font-bold text-[#F3F4F6]">
-              {changesMade.length}{" "}
+              {auditV1 ? resolvedCount : "—"}{" "}
               <span className="text-xs font-normal text-[#9CA3AF]">
-                / {auditV1?.issues.length ?? "—"} flagged
+                / {auditV1 ? flaggedCount : "—"} flagged
               </span>
             </div>
             <p className="mt-2 text-xs text-[#9CA3AF]">
               {auditV1
-                ? `${auditV1.issues.filter((i) => i.source === "deterministic").length} math + ${auditV1.issues.filter((i) => i.source === "ai_critic").length} AI critic tickets`
+                ? `${auditV1.issues.filter((i) => i.source === "deterministic").length} math + ${auditV1.issues.filter((i) => i.source === "ai_critic").length} AI critic${
+                    changesMade.length > flaggedCount
+                      ? ` · ${changesMade.length} patches applied`
+                      : " tickets"
+                  }`
                 : "Awaiting Devil's Advocate"}
             </p>
           </div>
