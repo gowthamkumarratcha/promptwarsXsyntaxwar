@@ -13,6 +13,15 @@ import {
 import { HeaderBar } from "@/components/HeaderBar";
 import { PlanWorkspace, type WorkspaceTab } from "@/components/PlanWorkspace";
 import { PromptInspectorDrawer } from "@/components/PromptInspectorDrawer";
+import {
+  clearHistory,
+  getHistorySnapshot,
+  getServerHistorySnapshot,
+  type PlanHistoryEntry,
+  saveHistoryEntry,
+  subscribeHistory,
+  updateHistoryPlan,
+} from "@/lib/historyStore";
 import { addDaysToIso, EVENT_PRESETS, type EventPreset } from "@/lib/presets";
 import type {
   ChecklistItem,
@@ -25,6 +34,14 @@ import type {
 } from "@/lib/types";
 
 const noopSubscribe = () => () => {};
+
+const DEFAULT_DONE_COLLAPSED: Partial<Record<PipelineStage, boolean>> = {
+  mastermind: true,
+  workhorse_v1: true,
+  devils_advocate: false,
+  workhorse_v2: false,
+  final_audit: false,
+};
 
 function getLocalTodayIso(): string {
   const now = new Date();
@@ -55,11 +72,39 @@ function createEmptyStreamState(
   };
 }
 
+function buildStreamStateFromResult(res: PipelineResult): WarRoomStreamState {
+  return {
+    activeStage: null,
+    completedStages: {
+      mastermind: 0,
+      workhorse_v1: 0,
+      devils_advocate: 0,
+      workhorse_v2: 0,
+      final_audit: 0,
+    },
+    errorStage: null,
+    activeLabel: "Restored from saved history",
+    brief: res.brief,
+    v1Draft: { plan: res.v1Plan, metrics: res.v1Metrics },
+    auditV1: res.auditV1,
+    v2Draft: { revision: res.v2Revision, metrics: res.v2Metrics },
+    auditV2: res.auditV2,
+    currency: res.input.currency,
+    maxBudget: res.input.budget,
+    activeCrisis: res.input.crisis ?? null,
+  };
+}
+
 export default function TrioPlanWarRoomPage() {
   const todayIso = useSyncExternalStore(
     noopSubscribe,
     getLocalTodayIso,
     () => ""
+  );
+  const history = useSyncExternalStore(
+    subscribeHistory,
+    getHistorySnapshot,
+    getServerHistorySnapshot
   );
 
   const defaultPreset = EVENT_PRESETS[0];
@@ -83,19 +128,55 @@ export default function TrioPlanWarRoomPage() {
   const [streamState, setStreamState] = useState<WarRoomStreamState>(() =>
     createEmptyStreamState(defaultPreset.currency, defaultPreset.budget)
   );
-  const [pipelineResult, setPipelineResult] = useState<PipelineResult | null>(
-    null
-  );
-  const [editablePlan, setEditablePlan] = useState<EventPlan | null>(null);
-  const [isBudgetModified, setIsBudgetModified] = useState(false);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [liveSessionEntry, setLiveSessionEntry] =
+    useState<PlanHistoryEntry | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("schedule");
   const [collapsedCards, setCollapsedCards] = useState<
-    Partial<Record<PipelineStage, boolean>>
-  >({});
+    Partial<Record<PipelineStage, boolean>> | null
+  >(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [lastPayload, setLastPayload] = useState<EventInput | null>(null);
+
+  // Resolve the currently active saved/live entry cleanly across hydration
+  const activeEntry: PlanHistoryEntry | null = useMemo(() => {
+    if (isStreaming || activeRunId === "__streaming__") {
+      return null;
+    }
+    if (activeRunId === null) {
+      return history[0] ?? liveSessionEntry;
+    }
+    return (
+      history.find((h) => h.id === activeRunId) ??
+      (liveSessionEntry?.id === activeRunId ? liveSessionEntry : null)
+    );
+  }, [isStreaming, activeRunId, history, liveSessionEntry]);
+
+  const displayedStreamState = useMemo(() => {
+    if (isStreaming || activeRunId === "__streaming__" || !activeEntry) {
+      return streamState;
+    }
+    return buildStreamStateFromResult(activeEntry.result);
+  }, [isStreaming, activeRunId, activeEntry, streamState]);
+
+  const effectiveCollapsedCards = useMemo(() => {
+    if (collapsedCards !== null) return collapsedCards;
+    if (activeEntry) return DEFAULT_DONE_COLLAPSED;
+    return {};
+  }, [collapsedCards, activeEntry]);
+
+  const displayedResult = activeEntry?.result ?? null;
+  const displayedPlan = activeEntry?.editablePlan ?? null;
+
+  const isBudgetModified = useMemo(() => {
+    if (!displayedPlan || !displayedResult) return false;
+    const baseline = displayedResult.v2Revision.plan.budget;
+    return displayedPlan.budget.some(
+      (item, idx) => item.amount !== baseline[idx]?.amount
+    );
+  }, [displayedPlan, displayedResult]);
 
   const effectiveEventDate =
     form.eventDate || (todayIso ? addDaysToIso(todayIso, 25) : "");
@@ -115,10 +196,9 @@ export default function TrioPlanWarRoomPage() {
     setLastPayload(payload);
 
     setIsStreaming(true);
+    setActiveRunId("__streaming__");
+    setLiveSessionEntry(null);
     setErrorMessage(null);
-    setPipelineResult(null);
-    setEditablePlan(null);
-    setIsBudgetModified(false);
     setCollapsedCards({});
     setStreamState(
       createEmptyStreamState(
@@ -207,8 +287,18 @@ export default function TrioPlanWarRoomPage() {
             };
           });
         } else if (evt.type === "pipeline_done") {
-          setPipelineResult(evt.data);
-          setEditablePlan(structuredClone(evt.data.v2Revision.plan));
+          const runId = `run-${Date.now()}`;
+          const newEntry: PlanHistoryEntry = {
+            id: runId,
+            savedAt: new Date().toISOString(),
+            input: evt.data.input,
+            result: evt.data,
+            crisisLabel: evt.data.input.crisis?.label,
+            editablePlan: structuredClone(evt.data.v2Revision.plan),
+          };
+          saveHistoryEntry(newEntry);
+          setLiveSessionEntry(newEntry);
+          setActiveRunId(runId);
           setStreamState((prev) => ({
             ...prev,
             activeStage: null,
@@ -222,13 +312,7 @@ export default function TrioPlanWarRoomPage() {
             },
             auditV2: evt.data.auditV2,
           }));
-          setCollapsedCards({
-            mastermind: true,
-            workhorse_v1: true,
-            devils_advocate: false,
-            workhorse_v2: false,
-            final_audit: false,
-          });
+          setCollapsedCards(DEFAULT_DONE_COLLAPSED);
         } else if (evt.type === "pipeline_error") {
           setStreamState((prev) => ({
             ...prev,
@@ -289,12 +373,12 @@ export default function TrioPlanWarRoomPage() {
       setErrorMessage("Please select a valid event date (YYYY-MM-DD).");
       return null;
     }
-    if (!Number.isFinite(budget) || budget <= 0) {
-      setErrorMessage("Budget must be a positive number.");
+    if (!Number.isFinite(budget) || budget < 500) {
+      setErrorMessage("Budget must be at least 500.");
       return null;
     }
-    if (!Number.isInteger(guests) || guests <= 0) {
-      setErrorMessage("Guest count must be a positive whole number.");
+    if (!Number.isInteger(guests) || guests < 2) {
+      setErrorMessage("Guest count must be at least 2.");
       return null;
     }
 
@@ -351,22 +435,22 @@ export default function TrioPlanWarRoomPage() {
     type: CrisisType,
     customDescription?: string
   ) {
-    if (!pipelineResult || !editablePlan || isStreaming) return;
+    if (!displayedResult || !displayedPlan || isStreaming) return;
 
-    const current = pipelineResult.input;
+    const current = displayedResult.input;
     let nextBudget = current.budget;
     let nextGuests = current.guests;
     let crisis: NonNullable<EventInput["crisis"]>;
 
     if (type === "budget_cut") {
-      nextBudget = Math.max(100, Math.round(current.budget * 0.8));
+      nextBudget = Math.max(500, Math.round(current.budget * 0.8));
       crisis = {
         type: "budget_cut",
         label: "Budget Cut (-20%)",
         description: `Emergency 20% budget cut from ${current.budget} to ${nextBudget} ${current.currency}. Trim non-essential spend while protecting core program, safety, and contingency reserve.`,
       };
     } else if (type === "guest_surge") {
-      nextGuests = Math.max(1, Math.ceil(current.guests * 1.3));
+      nextGuests = Math.max(2, Math.ceil(current.guests * 1.3));
       crisis = {
         type: "guest_surge",
         label: "Guest Surge (+30%)",
@@ -401,66 +485,105 @@ export default function TrioPlanWarRoomPage() {
       budget: nextBudget,
       guests: nextGuests,
       crisis,
-      previousPlan: editablePlan,
+      previousPlan: displayedPlan,
     });
+  }
+
+  function applyPlanUpdate(updater: (plan: EventPlan) => EventPlan) {
+    if (!activeEntry || !displayedPlan) return;
+    const nextPlan = updater(displayedPlan);
+    updateHistoryPlan(activeEntry.id, nextPlan);
+    setLiveSessionEntry((prev) =>
+      prev && prev.id === activeEntry.id
+        ? { ...prev, editablePlan: nextPlan }
+        : { ...activeEntry, editablePlan: nextPlan }
+    );
   }
 
   function handleUpdateBudgetAmount(itemId: string, nextAmount: number) {
-    setEditablePlan((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        budget: prev.budget.map((item) =>
-          item.id === itemId ? { ...item, amount: nextAmount } : item
-        ),
-      };
-    });
-    setIsBudgetModified(true);
+    applyPlanUpdate((plan) => ({
+      ...plan,
+      budget: plan.budget.map((item) =>
+        item.id === itemId ? { ...item, amount: nextAmount } : item
+      ),
+    }));
   }
 
   function handleResetBudget() {
-    if (!pipelineResult) return;
-    setEditablePlan((prev) => {
-      if (!prev) return structuredClone(pipelineResult.v2Revision.plan);
-      return {
-        ...prev,
-        budget: structuredClone(pipelineResult.v2Revision.plan.budget),
-      };
-    });
-    setIsBudgetModified(false);
+    if (!displayedResult) return;
+    applyPlanUpdate((plan) => ({
+      ...plan,
+      budget: structuredClone(displayedResult.v2Revision.plan.budget),
+    }));
   }
 
   function handleToggleChecklist(itemId: string) {
-    setEditablePlan((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        checklist: prev.checklist.map((item) =>
-          item.id === itemId ? { ...item, completed: !item.completed } : item
-        ),
-      };
-    });
+    applyPlanUpdate((plan) => ({
+      ...plan,
+      checklist: plan.checklist.map((item) =>
+        item.id === itemId ? { ...item, completed: !item.completed } : item
+      ),
+    }));
   }
 
   function handleAddChecklistItem(
     item: Omit<ChecklistItem, "id" | "completed">
   ) {
-    setEditablePlan((prev) => {
-      if (!prev) return prev;
-      const newItem: ChecklistItem = {
-        ...item,
-        id: `CHK-CUSTOM-${Date.now()}`,
-        completed: false,
-      };
-      return {
-        ...prev,
-        checklist: [...prev.checklist, newItem],
-      };
+    const newItem: ChecklistItem = {
+      ...item,
+      id: `CHK-CUSTOM-${Date.now()}`,
+      completed: false,
+    };
+    applyPlanUpdate((plan) => ({
+      ...plan,
+      checklist: [...plan.checklist, newItem],
+    }));
+  }
+
+  function handleDeleteChecklistItem(itemId: string) {
+    applyPlanUpdate((plan) => ({
+      ...plan,
+      checklist: plan.checklist.filter((item) => item.id !== itemId),
+    }));
+  }
+
+  function handleSelectHistoryRun(entry: PlanHistoryEntry) {
+    if (isStreaming) return;
+    setActiveRunId(entry.id);
+    setLiveSessionEntry(entry);
+    setErrorMessage(null);
+    setCollapsedCards(DEFAULT_DONE_COLLAPSED);
+    setForm({
+      eventType: entry.input.eventType,
+      eventName: entry.input.eventName ?? "",
+      eventDate: entry.input.eventDate,
+      budget: String(entry.input.budget),
+      currency: entry.input.currency,
+      guests: String(entry.input.guests),
+      notes: entry.input.notes ?? "",
     });
+    setActivePresetId(null);
+  }
+
+  function handleClearHistory() {
+    clearHistory();
+    setLiveSessionEntry(null);
+    setActiveRunId(null);
+    setCollapsedCards(null);
+    setErrorMessage(null);
+    setStreamState(
+      createEmptyStreamState(
+        form.currency,
+        Number(form.budget) || defaultPreset.budget
+      )
+    );
   }
 
   function handleToggleCard(stage: PipelineStage) {
-    setCollapsedCards((prev) => ({ ...prev, [stage]: !prev[stage] }));
+    setCollapsedCards((prev) => {
+      const base = prev ?? effectiveCollapsedCards;
+      return { ...base, [stage]: !base[stage] };
+    });
   }
 
   function handleSetAllCollapsed(shouldCollapse: boolean) {
@@ -483,22 +606,27 @@ export default function TrioPlanWarRoomPage() {
 
   // Merge user's live edits into result for HeaderBar exports (.csv / Copy MD / Print)
   const exportResult: PipelineResult | null = useMemo(() => {
-    if (!pipelineResult) return null;
-    if (!editablePlan) return pipelineResult;
+    if (!displayedResult) return null;
+    if (!displayedPlan) return displayedResult;
     return {
-      ...pipelineResult,
+      ...displayedResult,
       v2Revision: {
-        ...pipelineResult.v2Revision,
-        plan: editablePlan,
+        ...displayedResult.v2Revision,
+        plan: displayedPlan,
       },
     };
-  }, [pipelineResult, editablePlan]);
+  }, [displayedResult, displayedPlan]);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0F1012] text-[#F3F4F6]">
       <HeaderBar
         hasPlan={Boolean(exportResult)}
         result={exportResult}
+        history={history}
+        activeRunId={activeEntry?.id ?? null}
+        isStreaming={isStreaming}
+        onSelectRun={handleSelectHistoryRun}
+        onClearHistory={handleClearHistory}
         onOpenPromptInspector={() => setPromptDrawerOpen(true)}
       />
 
@@ -506,7 +634,7 @@ export default function TrioPlanWarRoomPage() {
         form={effectiveForm}
         todayIso={todayIso}
         isStreaming={isStreaming}
-        activeStage={streamState.activeStage}
+        activeStage={displayedStreamState.activeStage}
         activePresetId={activePresetId}
         onChange={handleFormChange}
         onSelectPreset={(preset) => applyPreset(preset, false)}
@@ -551,12 +679,12 @@ export default function TrioPlanWarRoomPage() {
       {/* Main Split War Room */}
       <main className="mx-auto w-full max-w-[1480px] flex-1 px-4 py-6 sm:px-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-          {/* Left Column (~36% -> 4.3/12, use lg:col-span-4 xl:col-span-4) */}
+          {/* Left Column (~36%) */}
           <div className="lg:col-span-5 xl:col-span-4">
             <AgentWarRoom
-              state={streamState}
+              state={displayedStreamState}
               isStreaming={isStreaming}
-              collapsedCards={collapsedCards}
+              collapsedCards={effectiveCollapsedCards}
               onToggleCard={handleToggleCard}
               onSetAllCollapsed={handleSetAllCollapsed}
               onJumpToAuditDiff={handleJumpToAuditDiff}
@@ -564,27 +692,32 @@ export default function TrioPlanWarRoomPage() {
             />
           </div>
 
-          {/* Right Column (~64% -> 8/12) */}
-          <div ref={workspaceRef} className="lg:col-span-7 xl:col-span-8 scroll-mt-20">
+          {/* Right Column (~64%) */}
+          <div
+            ref={workspaceRef}
+            className="lg:col-span-7 xl:col-span-8 scroll-mt-20"
+          >
             <PlanWorkspace
               isStreaming={isStreaming}
-              activeStage={streamState.activeStage}
+              activeStage={displayedStreamState.activeStage}
               activeTab={activeTab}
               onTabChange={setActiveTab}
+              todayIso={todayIso}
               input={
-                pipelineResult?.input ??
+                displayedResult?.input ??
                 lastPayload ??
                 buildPayloadPreview(effectiveForm)
               }
-              brief={streamState.brief}
-              v1Plan={streamState.v1Draft?.plan ?? null}
-              finalPlan={editablePlan}
+              brief={displayedStreamState.brief}
+              v1Plan={displayedStreamState.v1Draft?.plan ?? null}
+              baselinePlan={displayedResult?.v2Revision.plan ?? null}
+              finalPlan={displayedPlan}
               isBudgetModified={isBudgetModified}
-              auditV1={streamState.auditV1}
-              auditV2={streamState.auditV2}
+              auditV1={displayedStreamState.auditV1}
+              auditV2={displayedStreamState.auditV2}
               changesMade={
-                pipelineResult?.v2Revision.changesMade ??
-                streamState.v2Draft?.revision.changesMade ??
+                displayedResult?.v2Revision.changesMade ??
+                displayedStreamState.v2Draft?.revision.changesMade ??
                 []
               }
               onLaunchPreset={(preset) => applyPreset(preset, true)}
@@ -592,6 +725,7 @@ export default function TrioPlanWarRoomPage() {
               onResetBudget={handleResetBudget}
               onToggleChecklist={handleToggleChecklist}
               onAddChecklistItem={handleAddChecklistItem}
+              onDeleteChecklistItem={handleDeleteChecklistItem}
             />
           </div>
         </div>
@@ -612,9 +746,9 @@ function buildPayloadPreview(form: EventFormState): EventInput {
     eventType: form.eventType || "Event",
     eventName: form.eventName || undefined,
     eventDate: form.eventDate || "2026-12-31",
-    budget: Number.isFinite(budget) && budget > 0 ? budget : 1,
+    budget: Number.isFinite(budget) && budget >= 500 ? budget : 500,
     currency: form.currency,
-    guests: Number.isInteger(guests) && guests > 0 ? guests : 1,
+    guests: Number.isInteger(guests) && guests >= 2 ? guests : 2,
     notes: form.notes || "",
   };
 }

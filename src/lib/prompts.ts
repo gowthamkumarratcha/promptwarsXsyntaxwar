@@ -249,7 +249,7 @@ function computeDaysUntilEvent(todayIso: string, eventDateIso: string): number {
   const today = new Date(`${todayIso}T00:00:00Z`).getTime();
   const target = new Date(`${eventDateIso}T00:00:00Z`).getTime();
   if (Number.isNaN(today) || Number.isNaN(target)) return 0;
-  return Math.round((target - today) / (1000 * 60 * 60 * 24));
+  return Math.max(0, Math.round((target - today) / (1000 * 60 * 60 * 24)));
 }
 
 export function buildMastermindPrompt(
@@ -257,7 +257,8 @@ export function buildMastermindPrompt(
   todayIso: string
 ): string {
   const daysUntil = computeDaysUntilEvent(todayIso, input.eventDate);
-  const perGuest = Number((input.budget / input.guests).toFixed(2));
+  const perGuest =
+    input.guests > 0 ? Number((input.budget / input.guests).toFixed(2)) : 0;
 
   return [
     `TODAY'S DATE: ${todayIso}`,

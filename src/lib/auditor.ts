@@ -24,7 +24,15 @@ export function parseTimeToMinutes(timeStr: string): number | null {
 }
 
 function roundMoney(value: number): number {
+  if (!Number.isFinite(value)) return 0;
   return Math.round(value * 100) / 100;
+}
+
+function safePercent(part: number, whole: number): number {
+  if (!Number.isFinite(part) || !Number.isFinite(whole) || whole <= 0) {
+    return 0;
+  }
+  return Math.round((part / whole) * 100);
 }
 
 export function computeReadinessScore(issues: AuditIssue[]): number {
@@ -40,9 +48,14 @@ export function computePlanMetrics(
   plan: EventPlan
 ): PlanMetrics {
   const totalBudget = roundMoney(
-    plan.budget.reduce((sum, item) => sum + Number(item.amount || 0), 0)
+    plan.budget.reduce((sum, item) => {
+      const amt = Number(item.amount);
+      return sum + (Number.isFinite(amt) && amt >= 0 ? amt : 0);
+    }, 0)
   );
-  const budgetRemaining = roundMoney(input.budget - totalBudget);
+  const safeBudgetLimit =
+    Number.isFinite(input.budget) && input.budget > 0 ? input.budget : 0;
+  const budgetRemaining = roundMoney(safeBudgetLimit - totalBudget);
 
   return {
     scheduleCount: plan.schedule.length,
@@ -62,17 +75,22 @@ export function runDeterministicAudit(
   const issues: AuditIssue[] = [];
 
   const totalBudget = roundMoney(
-    plan.budget.reduce((sum, item) => sum + Number(item.amount || 0), 0)
+    plan.budget.reduce((sum, item) => {
+      const amt = Number(item.amount);
+      return sum + (Number.isFinite(amt) && amt >= 0 ? amt : 0);
+    }, 0)
   );
-  const budgetRemaining = roundMoney(input.budget - totalBudget);
+  const safeBudgetLimit =
+    Number.isFinite(input.budget) && input.budget > 0 ? input.budget : 0;
+  const budgetRemaining = roundMoney(safeBudgetLimit - totalBudget);
 
   // 1. Budget Ceiling Check
-  if (totalBudget > input.budget) {
-    const overage = roundMoney(totalBudget - input.budget);
+  if (totalBudget > safeBudgetLimit) {
+    const overage = roundMoney(totalBudget - safeBudgetLimit);
     hardChecks.push({
       name: "Budget Ceiling",
       passed: false,
-      detail: `Allocated ${totalBudget} ${input.currency} exceeds ceiling ${input.budget} ${input.currency} by ${overage} ${input.currency}.`,
+      detail: `Allocated ${totalBudget} ${input.currency} exceeds ceiling ${safeBudgetLimit} ${input.currency} by ${overage} ${input.currency}.`,
     });
     issues.push({
       id: "DET-BUD-CEILING",
@@ -80,40 +98,44 @@ export function runDeterministicAudit(
       severity: "critical",
       domain: "budget",
       title: `Budget exceeds ceiling by ${overage} ${input.currency}`,
-      detail: `Total itemized budget is ${totalBudget} ${input.currency}, which is ${overage} ${input.currency} over the strict limit of ${input.budget} ${input.currency}.`,
-      fixInstruction: `Reduce non-essential or over-allocated budget lines by at least ${overage} ${input.currency} so total budget <= ${input.budget} ${input.currency}.`,
+      detail: `Total itemized budget is ${totalBudget} ${input.currency}, which is ${overage} ${input.currency} over the strict limit of ${safeBudgetLimit} ${input.currency}.`,
+      fixInstruction: `Reduce non-essential or over-allocated budget lines by at least ${overage} ${input.currency} so total budget <= ${safeBudgetLimit} ${input.currency}.`,
     });
   } else {
     hardChecks.push({
       name: "Budget Ceiling",
       passed: true,
-      detail: `Allocated ${totalBudget} ${input.currency} within ${input.budget} ${input.currency} ceiling (${budgetRemaining} ${input.currency} remaining).`,
+      detail: `Allocated ${totalBudget} ${input.currency} within ${safeBudgetLimit} ${input.currency} ceiling (${budgetRemaining} ${input.currency} remaining).`,
     });
   }
 
   // 2. Budget Under-Allocation Check (< 80% of input.budget)
-  const minAllocated = roundMoney(input.budget * 0.8);
-  if (totalBudget < minAllocated) {
+  const minAllocated = roundMoney(safeBudgetLimit * 0.8);
+  const utilizationPct = safePercent(totalBudget, safeBudgetLimit);
+  if (safeBudgetLimit > 0 && totalBudget < minAllocated) {
     const shortfall = roundMoney(minAllocated - totalBudget);
     hardChecks.push({
       name: "Budget Utilization (>= 80%)",
       passed: false,
-      detail: `Allocated ${totalBudget} ${input.currency} is below 80% threshold (${minAllocated} ${input.currency}).`,
+      detail: `Allocated ${totalBudget} ${input.currency} (${utilizationPct}%) is below 80% threshold (${minAllocated} ${input.currency}).`,
     });
     issues.push({
       id: "DET-BUD-UNDER",
       source: "deterministic",
       severity: "warning",
       domain: "budget",
-      title: `Budget under-allocated (${Math.round((totalBudget / input.budget) * 100)}% used)`,
-      detail: `Only ${totalBudget} of ${input.budget} ${input.currency} is allocated, leaving ${budgetRemaining} ${input.currency} unassigned (minimum 80% utilization = ${minAllocated} ${input.currency}).`,
+      title: `Budget under-allocated (${utilizationPct}% used)`,
+      detail: `Only ${totalBudget} of ${safeBudgetLimit} ${input.currency} is allocated, leaving ${budgetRemaining} ${input.currency} unassigned (minimum 80% utilization = ${minAllocated} ${input.currency}).`,
       fixInstruction: `Allocate at least ${shortfall} ${input.currency} more to realistic production/catering quality upgrades or explicit reserve line items.`,
     });
   } else {
     hardChecks.push({
       name: "Budget Utilization (>= 80%)",
-      passed: true,
-      detail: `${Math.round((totalBudget / input.budget) * 100)}% of budget allocated.`,
+      passed: safeBudgetLimit > 0,
+      detail:
+        safeBudgetLimit > 0
+          ? `${utilizationPct}% of budget allocated.`
+          : "Invalid budget ceiling (<= 0).",
     });
   }
 
@@ -282,7 +304,7 @@ export function runDeterministicAudit(
       });
     }
 
-    if (item.dueDate < todayIso) {
+    if (item.dueDate < todayIso && item.dueDate !== input.eventDate) {
       pastDateCount += 1;
       issues.push({
         id: `DET-CHK-PAST-${item.id}`,

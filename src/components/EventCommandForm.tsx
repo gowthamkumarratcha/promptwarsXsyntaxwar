@@ -191,7 +191,7 @@ export function EventCommandForm({
                 <input
                   type="number"
                   required
-                  min={1}
+                  min={500}
                   step="any"
                   value={form.budget}
                   disabled={isStreaming}
@@ -213,7 +213,7 @@ export function EventCommandForm({
               <input
                 type="number"
                 required
-                min={1}
+                min={2}
                 step={1}
                 value={form.guests}
                 disabled={isStreaming}

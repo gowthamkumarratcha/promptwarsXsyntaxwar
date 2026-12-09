@@ -208,7 +208,9 @@ export function AgentWarRoom({
                 </span>
                 <span className="mt-0.5 font-mono text-[10px] text-[#9CA3AF]">
                   {isDone
-                    ? formatDuration(doneMs)
+                    ? doneMs > 0
+                      ? formatDuration(doneMs)
+                      : "done"
                     : isActive
                       ? "live..."
                       : isError
@@ -334,8 +336,8 @@ export function AgentWarRoom({
                 </span>
               </div>
               <div className="flex items-center gap-2 font-mono text-[11px] text-[#9CA3AF]">
-                {state.completedStages.mastermind !== undefined && (
-                  <span>{formatDuration(state.completedStages.mastermind)}</span>
+                {Boolean(state.completedStages.mastermind) && (
+                  <span>{formatDuration(state.completedStages.mastermind!)}</span>
                 )}
                 {collapsedCards.mastermind ? (
                   <ChevronRight className="h-4 w-4" />
@@ -349,7 +351,7 @@ export function AgentWarRoom({
               <div className="space-y-3 border-t border-[#26292E] p-4 text-xs">
                 <div className="flex flex-wrap gap-2 font-mono text-[11px]">
                   <span className="rounded-md border border-[#26292E] bg-[#0F1012] px-2.5 py-1 text-[#F3F4F6]">
-                    {state.brief.daysUntilEvent}d until event
+                    {Math.max(0, state.brief.daysUntilEvent)}d until event
                   </span>
                   <span className="rounded-md border border-[#26292E] bg-[#0F1012] px-2.5 py-1 text-[#FF8A3D]">
                     {formatMoney(state.brief.budgetPerGuest, state.currency)}/guest
@@ -427,9 +429,9 @@ export function AgentWarRoom({
                 </span>
               </div>
               <div className="flex items-center gap-2 font-mono text-[11px] text-[#9CA3AF]">
-                {state.completedStages.workhorse_v1 !== undefined && (
+                {Boolean(state.completedStages.workhorse_v1) && (
                   <span>
-                    {formatDuration(state.completedStages.workhorse_v1)}
+                    {formatDuration(state.completedStages.workhorse_v1!)}
                   </span>
                 )}
                 {collapsedCards.workhorse_v1 ? (
@@ -500,9 +502,9 @@ export function AgentWarRoom({
                 </span>
               </div>
               <div className="flex items-center gap-2 font-mono text-[11px] text-[#9CA3AF]">
-                {state.completedStages.devils_advocate !== undefined && (
+                {Boolean(state.completedStages.devils_advocate) && (
                   <span>
-                    {formatDuration(state.completedStages.devils_advocate)}
+                    {formatDuration(state.completedStages.devils_advocate!)}
                   </span>
                 )}
                 {collapsedCards.devils_advocate ? (
@@ -594,9 +596,9 @@ export function AgentWarRoom({
                 </span>
               </div>
               <div className="flex items-center gap-2 font-mono text-[11px] text-[#9CA3AF]">
-                {state.completedStages.workhorse_v2 !== undefined && (
+                {Boolean(state.completedStages.workhorse_v2) && (
                   <span>
-                    {formatDuration(state.completedStages.workhorse_v2)}
+                    {formatDuration(state.completedStages.workhorse_v2!)}
                   </span>
                 )}
                 {collapsedCards.workhorse_v2 ? (
@@ -643,9 +645,9 @@ export function AgentWarRoom({
                 </span>
               </div>
               <div className="flex items-center gap-2 font-mono text-[11px] text-[#9CA3AF]">
-                {state.completedStages.final_audit !== undefined && (
+                {Boolean(state.completedStages.final_audit) && (
                   <span>
-                    {formatDuration(state.completedStages.final_audit)}
+                    {formatDuration(state.completedStages.final_audit!)}
                   </span>
                 )}
                 {collapsedCards.final_audit ? (

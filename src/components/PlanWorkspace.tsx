@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -18,10 +18,14 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   User,
   Wallet,
 } from "lucide-react";
-import { parseTimeToMinutes } from "@/lib/auditor";
+import {
+  parseTimeToMinutes,
+  runDeterministicAudit,
+} from "@/lib/auditor";
 import { formatMoney } from "@/lib/exportUtils";
 import { EVENT_PRESETS, type EventPreset } from "@/lib/presets";
 import type {
@@ -45,9 +49,11 @@ interface PlanWorkspaceProps {
   activeStage: PipelineStage | null;
   activeTab: WorkspaceTab;
   onTabChange: (tab: WorkspaceTab) => void;
+  todayIso: string;
   input: EventInput | null;
   brief: MastermindBrief | null;
   v1Plan: EventPlan | null;
+  baselinePlan: EventPlan | null;
   finalPlan: EventPlan | null;
   isBudgetModified: boolean;
   auditV1: DevilsAdvocateReport | null;
@@ -58,6 +64,7 @@ interface PlanWorkspaceProps {
   onResetBudget: () => void;
   onToggleChecklist: (itemId: string) => void;
   onAddChecklistItem: (item: Omit<ChecklistItem, "id" | "completed">) => void;
+  onDeleteChecklistItem: (itemId: string) => void;
 }
 
 function formatDurationMinutes(start: string, end: string): string {
@@ -89,9 +96,11 @@ export function PlanWorkspace({
   activeStage,
   activeTab,
   onTabChange,
+  todayIso,
   input,
   brief,
   v1Plan,
+  baselinePlan,
   finalPlan,
   isBudgetModified,
   auditV1,
@@ -102,6 +111,7 @@ export function PlanWorkspace({
   onResetBudget,
   onToggleChecklist,
   onAddChecklistItem,
+  onDeleteChecklistItem,
 }: PlanWorkspaceProps) {
   const [phaseFilter, setPhaseFilter] = useState<"all" | ChecklistPhase>("all");
   const [priorityFilter, setPriorityFilter] = useState<
@@ -118,6 +128,16 @@ export function PlanWorkspace({
 
   const displayPlan = finalPlan ?? v1Plan;
   const isDraftPreview = Boolean(!finalPlan && v1Plan);
+
+  const baselineDetAudit = useMemo(() => {
+    if (!todayIso || !input || !baselinePlan) return null;
+    return runDeterministicAudit(input, baselinePlan, todayIso);
+  }, [todayIso, input, baselinePlan]);
+
+  const liveDetAudit = useMemo(() => {
+    if (!todayIso || !input || !finalPlan) return null;
+    return runDeterministicAudit(input, finalPlan, todayIso);
+  }, [todayIso, input, finalPlan]);
 
   // Empty state before any run
   if (!displayPlan && !isStreaming) {
@@ -275,14 +295,29 @@ export function PlanWorkspace({
 
   if (!displayPlan || !input) return null;
 
+  const safeBudget =
+    input.budget > 0 && Number.isFinite(input.budget) ? input.budget : 0;
+  const safeGuests =
+    input.guests > 0 && Number.isFinite(input.guests) ? input.guests : 1;
+
   const totalSpend =
     Math.round(
-      displayPlan.budget.reduce((sum, item) => sum + Number(item.amount || 0), 0) *
-        100
+      displayPlan.budget.reduce((sum, item) => {
+        const amt = Number(item.amount);
+        return sum + (Number.isFinite(amt) && amt >= 0 ? amt : 0);
+      }, 0) * 100
     ) / 100;
-  const remainingBudget = Math.round((input.budget - totalSpend) * 100) / 100;
-  const utilizationPct = Math.round((totalSpend / input.budget) * 100);
-  const overBudget = totalSpend > input.budget;
+  const remainingBudget = Math.round((safeBudget - totalSpend) * 100) / 100;
+  const utilizationPct =
+    safeBudget > 0 && Number.isFinite(totalSpend)
+      ? Math.round((totalSpend / safeBudget) * 100)
+      : 0;
+  const barWidthPct = Math.max(0, Math.min(100, utilizationPct));
+  const perGuestCost =
+    input.guests > 0 && Number.isFinite(totalSpend)
+      ? totalSpend / safeGuests
+      : 0;
+  const overBudget = totalSpend > safeBudget;
 
   const contingencyTotal = displayPlan.budget
     .filter(
@@ -290,12 +325,37 @@ export function PlanWorkspace({
         b.priority === "contingency" ||
         b.item.toLowerCase().includes("contingency")
     )
-    .reduce((sum, b) => sum + b.amount, 0);
+    .reduce((sum, b) => {
+      const amt = Number(b.amount);
+      return sum + (Number.isFinite(amt) && amt >= 0 ? amt : 0);
+    }, 0);
+
+  const detScoreDelta =
+    liveDetAudit && baselineDetAudit
+      ? liveDetAudit.readinessScore - baselineDetAudit.readinessScore
+      : 0;
+  const hardChecksChanged = Boolean(
+    liveDetAudit &&
+      baselineDetAudit &&
+      liveDetAudit.hardChecks.some(
+        (c, idx) => c.passed !== baselineDetAudit.hardChecks[idx]?.passed
+      )
+  );
+  const isLiveReAudited = detScoreDelta !== 0 || hardChecksChanged;
 
   const v1Score = auditV1?.readinessScore ?? null;
-  const v2Score = auditV2?.readinessScore ?? null;
+  const v2BaseScore = auditV2?.readinessScore ?? null;
+  const v2Score =
+    v2BaseScore !== null
+      ? Math.max(25, Math.min(100, v2BaseScore + detScoreDelta))
+      : null;
   const scoreDelta =
     v1Score !== null && v2Score !== null ? v2Score - v1Score : null;
+
+  const activeHardChecks =
+    liveDetAudit?.hardChecks ?? (auditV2 ?? auditV1)?.hardChecks ?? [];
+  const allLiveHardChecksPassed =
+    activeHardChecks.length > 0 && activeHardChecks.every((c) => c.passed);
 
   const completedTasks = displayPlan.checklist.filter((c) => c.completed).length;
   const totalTasks = displayPlan.checklist.length;
@@ -303,9 +363,8 @@ export function PlanWorkspace({
     totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
   const zeroTimeClashes =
-    auditV2?.hardChecks.find((c) =>
-      c.name.toLowerCase().includes("schedule")
-    )?.passed ?? false;
+    activeHardChecks.find((c) => c.name.toLowerCase().includes("schedule"))
+      ?.passed ?? false;
 
   // Priority breakdown for stacked bar
   const priorityTotals: Record<BudgetItem["priority"], number> = {
@@ -394,7 +453,7 @@ export function PlanWorkspace({
               <div
                 className="h-full rounded-full transition-all"
                 style={{
-                  width: `${Math.min(100, utilizationPct)}%`,
+                  width: `${barWidthPct}%`,
                   backgroundColor: overBudget ? "#FF9EB1" : "#8FD694",
                 }}
               />
@@ -415,11 +474,17 @@ export function PlanWorkspace({
 
           {/* 2. Readiness Score */}
           <div className="rounded-xl border border-[#26292E] bg-[#16181D] p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[11px] uppercase tracking-wider text-[#9CA3AF]">
                 Readiness Score
               </span>
-              <ShieldCheck className="h-4 w-4 text-[#8FD694]" />
+              {isLiveReAudited ? (
+                <span className="whitespace-nowrap rounded border border-[#FFD45C]/40 bg-[#FFD45C]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#FFD45C]">
+                  Live Re-Audited
+                </span>
+              ) : (
+                <ShieldCheck className="h-4 w-4 text-[#8FD694]" />
+              )}
             </div>
             <div className="mt-2 flex flex-nowrap items-baseline gap-2">
               <span className="whitespace-nowrap font-mono text-lg font-bold text-[#F3F4F6]">
@@ -440,9 +505,9 @@ export function PlanWorkspace({
             </div>
             <p className="mt-2 text-xs text-[#9CA3AF]">
               {auditV2
-                ? auditV2.passed
+                ? allLiveHardChecksPassed
                   ? "All deterministic checks passed"
-                  : "Review remaining audit items"
+                  : "Deterministic check(s) failing"
                 : "Auditing draft v1..."}
             </p>
           </div>
@@ -642,7 +707,7 @@ export function PlanWorkspace({
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="rounded-lg border border-[#26292E] bg-[#0F1012] px-2.5 py-1 font-mono text-xs text-[#F3F4F6]">
-                      {formatMoney(totalSpend / input.guests, input.currency)}
+                      {formatMoney(perGuestCost, input.currency)}
                       /guest
                     </span>
                     {isBudgetModified && (
@@ -911,6 +976,19 @@ export function PlanWorkspace({
                         >
                           {item.priority}
                         </span>
+                        <button
+                          type="button"
+                          title="Delete task"
+                          aria-label={`Delete task ${item.task}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onDeleteChecklistItem(item.id);
+                          }}
+                          className="rounded p-1 text-[#6B7280] transition-colors hover:bg-[#FF9EB1]/15 hover:text-[#FF9EB1]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
                       </div>
                     </label>
                   ))}
@@ -984,20 +1062,47 @@ export function PlanWorkspace({
               <div className="space-y-5">
                 {/* Deterministic Hard-Check Grid */}
                 <div>
-                  <div className="mb-2.5 flex items-center justify-between gap-2">
-                    <h3 className="font-display text-base font-semibold text-[#F3F4F6]">
-                      Deterministic Hard-Check Verification
-                    </h3>
-                    {auditV2 && (
-                      <span className="font-mono text-xs text-[#8FD694]">
-                        {auditV2.hardChecks.filter((c) => c.passed).length}/
-                        {auditV2.hardChecks.length} Passed
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-display text-base font-semibold text-[#F3F4F6]">
+                        Deterministic Hard-Check Verification
+                      </h3>
+                      {isLiveReAudited && (
+                        <span className="rounded border border-[#FFD45C]/40 bg-[#FFD45C]/10 px-2 py-0.5 font-mono text-[10px] text-[#FFD45C]">
+                          Live Re-Audited
+                        </span>
+                      )}
+                    </div>
+                    {activeHardChecks.length > 0 && (
+                      <span
+                        className={`font-mono text-xs ${
+                          allLiveHardChecksPassed
+                            ? "text-[#8FD694]"
+                            : "text-[#FF9EB1]"
+                        }`}
+                      >
+                        {activeHardChecks.filter((c) => c.passed).length}/
+                        {activeHardChecks.length} Passed
                       </span>
                     )}
                   </div>
 
+                  {isLiveReAudited && liveDetAudit && liveDetAudit.issues.length > 0 && (
+                    <div className="mb-3 space-y-1.5 rounded-xl border border-[#FF9EB1]/40 bg-[#FF9EB1]/10 p-3 text-xs">
+                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#FF9EB1]">
+                        Live Deterministic Issues Triggered by Manual Edits
+                      </div>
+                      {liveDetAudit.issues.map((liveIssue) => (
+                        <div key={liveIssue.id} className="text-[#F3F4F6]">
+                          • <span className="font-semibold">{liveIssue.title}:</span>{" "}
+                          <span className="text-[#D1D5DB]">{liveIssue.detail}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                    {(auditV2 ?? auditV1)?.hardChecks.map((check) => (
+                    {activeHardChecks.map((check) => (
                       <div
                         key={check.name}
                         className="rounded-xl border border-[#26292E] bg-[#0F1012] p-3.5"
