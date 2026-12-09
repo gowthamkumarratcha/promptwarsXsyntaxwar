@@ -118,6 +118,9 @@ export function HeaderBar({
               <button
                 type="button"
                 disabled={isStreaming}
+                aria-haspopup="menu"
+                aria-expanded={historyOpen}
+                aria-label="Toggle saved plan history menu"
                 onClick={() => setHistoryOpen((prev) => !prev)}
                 className="inline-flex items-center gap-2 rounded-lg border border-[#26292E] bg-[#16181D] px-2.5 py-1.5 text-xs text-[#F3F4F6] transition-colors hover:border-[#3A3F47] hover:bg-[#1E2128] disabled:opacity-50"
               >
@@ -140,7 +143,11 @@ export function HeaderBar({
               </button>
 
               {historyOpen && (
-                <div className="absolute right-0 mt-2 w-80 rounded-xl border border-[#26292E] bg-[#16181D] p-2 shadow-2xl z-50">
+                <div
+                  role="menu"
+                  aria-label="Saved Plan Versions"
+                  className="absolute right-0 mt-2 w-80 rounded-xl border border-[#26292E] bg-[#16181D] p-2 shadow-2xl z-50"
+                >
                   <div className="flex items-center justify-between px-2 py-1.5 border-b border-[#26292E]">
                     <span className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                       Saved Plan Versions (Last 5)

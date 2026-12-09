@@ -45,7 +45,8 @@ export function PromptInspectorDrawer({
       <div
         className="flex h-full w-full max-w-2xl flex-col border-l border-[#26292E] bg-[#16181D] shadow-2xl"
         role="dialog"
-        aria-label="Prompt Inspector"
+        aria-modal="true"
+        aria-label="Agent Prompt Inspector"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#26292E] px-5 py-4">
@@ -63,6 +64,7 @@ export function PromptInspectorDrawer({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close Prompt Inspector"
             className="rounded-lg border border-[#26292E] bg-[#0F1012] p-1.5 text-[#9CA3AF] transition-colors hover:text-[#F3F4F6]"
           >
             <X className="h-4 w-4" />
@@ -70,13 +72,19 @@ export function PromptInspectorDrawer({
         </div>
 
         {/* Agent selector pills */}
-        <div className="flex flex-wrap gap-2 border-b border-[#26292E] bg-[#0F1012]/60 px-5 py-3">
+        <div
+          role="tablist"
+          aria-label="Select agent prompt"
+          className="flex flex-wrap gap-2 border-b border-[#26292E] bg-[#0F1012]/60 px-5 py-3"
+        >
           {AGENT_PROMPT_CATALOG.map((agent) => {
             const isSelected = agent.id === activePrompt.id;
             return (
               <button
                 key={agent.id}
                 type="button"
+                role="tab"
+                aria-selected={isSelected}
                 onClick={() => setSelectedId(agent.id)}
                 className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                   isSelected

@@ -58,11 +58,14 @@ function triggerFileDownload(
   URL.revokeObjectURL(url);
 }
 
-export function downloadScheduleIcs(
+/**
+ * Builds an RFC 5545 iCalendar (.ics) string for all schedule blocks.
+ */
+export function buildScheduleIcsString(
   eventName: string,
   eventDate: string,
   schedule: ScheduleItem[]
-): void {
+): string {
   const stamp = new Date()
     .toISOString()
     .replace(/[-:]/g, "")
@@ -101,9 +104,16 @@ export function downloadScheduleIcs(
   }
 
   lines.push("END:VCALENDAR");
+  return lines.join("\r\n");
+}
 
+export function downloadScheduleIcs(
+  eventName: string,
+  eventDate: string,
+  schedule: ScheduleItem[]
+): void {
   triggerFileDownload(
-    lines.join("\r\n"),
+    buildScheduleIcsString(eventName, eventDate, schedule),
     `${slugifyFilename(eventName)}-schedule.ics`,
     "text/calendar;charset=utf-8"
   );
@@ -117,11 +127,13 @@ function escapeCsvCell(value: string | number): string {
   return str;
 }
 
-export function downloadBudgetCsv(
-  eventName: string,
+/**
+ * Builds a CSV spreadsheet string of itemized budget lines plus a TOTAL row.
+ */
+export function buildBudgetCsvString(
   currency: Currency,
   budget: BudgetItem[]
-): void {
+): string {
   const total = budget.reduce((sum, item) => sum + item.amount, 0);
   const rows: string[] = [
     ["Category", "Item", "Priority", `Amount (${currency})`, "Basis"].join(","),
@@ -143,8 +155,16 @@ export function downloadBudgetCsv(
     ].join(","),
   ];
 
+  return rows.join("\r\n");
+}
+
+export function downloadBudgetCsv(
+  eventName: string,
+  currency: Currency,
+  budget: BudgetItem[]
+): void {
   triggerFileDownload(
-    rows.join("\r\n"),
+    buildBudgetCsvString(currency, budget),
     `${slugifyFilename(eventName)}-budget.csv`,
     "text/csv;charset=utf-8"
   );

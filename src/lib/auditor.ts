@@ -7,6 +7,9 @@ import type {
   PlanMetrics,
 } from "./types";
 
+/**
+ * Returns today's local date in ISO YYYY-MM-DD format.
+ */
 export function getTodayIsoDate(): string {
   const now = new Date();
   const year = now.getFullYear();
@@ -15,6 +18,9 @@ export function getTodayIsoDate(): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Parses a strict 24-hour "HH:MM" string into total minutes since midnight, or null if invalid.
+ */
 export function parseTimeToMinutes(timeStr: string): number | null {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(timeStr.trim());
   if (!match) return null;
@@ -35,6 +41,9 @@ function safePercent(part: number, whole: number): number {
   return Math.round((part / whole) * 100);
 }
 
+/**
+ * Computes a clamped [25, 100] readiness score by deducting 18 per critical issue and 6 per warning.
+ */
 export function computeReadinessScore(issues: AuditIssue[]): number {
   let score = 100;
   for (const issue of issues) {
@@ -43,6 +52,9 @@ export function computeReadinessScore(issues: AuditIssue[]): number {
   return Math.max(25, Math.min(100, Math.round(score)));
 }
 
+/**
+ * Summarizes schedule, budget, and checklist counts and totals for an EventPlan.
+ */
 export function computePlanMetrics(
   input: EventInput,
   plan: EventPlan
@@ -66,6 +78,11 @@ export function computePlanMetrics(
   };
 }
 
+/**
+ * Runs deterministic mathematical and structural checks against an EventPlan:
+ * budget ceiling, >=80% utilization, >=5% contingency, 24h non-overlapping schedule,
+ * checklist date sanity, and minimum completeness counts.
+ */
 export function runDeterministicAudit(
   input: EventInput,
   plan: EventPlan,

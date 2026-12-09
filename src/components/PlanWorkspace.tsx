@@ -581,7 +581,11 @@ export function PlanWorkspace({
         {/* Workspace Tab Bar */}
         <div className="rounded-xl border border-[#26292E] bg-[#16181D]">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#26292E] px-4 py-2.5">
-            <div className="flex flex-wrap gap-1.5">
+            <div
+              role="tablist"
+              aria-label="Workspace views"
+              className="flex flex-wrap gap-1.5"
+            >
               {(
                 [
                   {
@@ -611,6 +615,8 @@ export function PlanWorkspace({
                   <button
                     key={tab.id}
                     type="button"
+                    role="tab"
+                    aria-selected={active}
                     onClick={() => onTabChange(tab.id)}
                     className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                       active
@@ -913,6 +919,7 @@ export function PlanWorkspace({
                       <button
                         key={p.id}
                         type="button"
+                        aria-pressed={phaseFilter === p.id}
                         onClick={() => setPhaseFilter(p.id)}
                         className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
                           phaseFilter === p.id
@@ -933,6 +940,7 @@ export function PlanWorkspace({
                       <button
                         key={pr}
                         type="button"
+                        aria-pressed={priorityFilter === pr}
                         onClick={() => setPriorityFilter(pr)}
                         className={`rounded-md border px-2 py-0.5 font-mono text-[11px] capitalize ${
                           priorityFilter === pr
@@ -1025,12 +1033,14 @@ export function PlanWorkspace({
                 >
                   <input
                     type="text"
+                    aria-label="New custom task title"
                     value={newTaskTitle}
                     onChange={(e) => setNewTaskTitle(e.target.value)}
                     placeholder="+ Add custom task..."
                     className="sm:col-span-5 rounded-lg border border-[#26292E] bg-[#16181D] px-2.5 py-1.5 text-xs text-[#F3F4F6] placeholder-[#6B7280] focus:border-[#FF8A3D] focus:outline-none"
                   />
                   <select
+                    aria-label="New custom task phase"
                     value={newTaskPhase}
                     onChange={(e) =>
                       setNewTaskPhase(e.target.value as ChecklistPhase)
@@ -1042,6 +1052,7 @@ export function PlanWorkspace({
                     <option value="post-event">Post-Event</option>
                   </select>
                   <select
+                    aria-label="New custom task priority"
                     value={newTaskPriority}
                     onChange={(e) =>
                       setNewTaskPriority(e.target.value as ChecklistPriority)
@@ -1054,12 +1065,14 @@ export function PlanWorkspace({
                   </select>
                   <input
                     type="date"
+                    aria-label="New custom task due date"
                     value={newTaskDate || input.eventDate}
                     onChange={(e) => setNewTaskDate(e.target.value)}
                     className="sm:col-span-2 rounded-lg border border-[#26292E] bg-[#16181D] px-2 py-1.5 font-mono text-[11px] text-[#F3F4F6]"
                   />
                   <button
                     type="submit"
+                    aria-label="Add custom task"
                     className="sm:col-span-1 inline-flex items-center justify-center gap-1 rounded-lg bg-[#FFD45C] px-2.5 py-1.5 text-xs font-semibold text-[#0F1012] hover:bg-[#ffe082]"
                     title="Add task"
                   >
@@ -1067,6 +1080,7 @@ export function PlanWorkspace({
                   </button>
                   <input
                     type="text"
+                    aria-label="New custom task owner"
                     value={newTaskOwner}
                     onChange={(e) => setNewTaskOwner(e.target.value)}
                     placeholder="Owner"

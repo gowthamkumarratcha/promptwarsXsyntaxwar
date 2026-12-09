@@ -276,6 +276,7 @@ export function AgentWarRoom({
           >
             <input
               type="text"
+              aria-label="Custom crisis shock description"
               value={customShock}
               disabled={isStreaming}
               onChange={(e) => setCustomShock(e.target.value)}
@@ -323,6 +324,7 @@ export function AgentWarRoom({
           <div className="rounded-xl border border-[#26292E] bg-[#16181D] overflow-hidden">
             <button
               type="button"
+              aria-expanded={!collapsedCards.mastermind}
               onClick={() => onToggleCard("mastermind")}
               className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#1E2128]/50"
             >
@@ -416,6 +418,7 @@ export function AgentWarRoom({
           <div className="rounded-xl border border-[#26292E] bg-[#16181D] overflow-hidden">
             <button
               type="button"
+              aria-expanded={!collapsedCards.workhorse_v1}
               onClick={() => onToggleCard("workhorse_v1")}
               className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#1E2128]/50"
             >
@@ -489,6 +492,7 @@ export function AgentWarRoom({
           <div className="rounded-xl border border-[#26292E] bg-[#16181D] overflow-hidden">
             <button
               type="button"
+              aria-expanded={!collapsedCards.devils_advocate}
               onClick={() => onToggleCard("devils_advocate")}
               className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#1E2128]/50"
             >
@@ -583,6 +587,7 @@ export function AgentWarRoom({
           <div className="rounded-xl border border-[#26292E] bg-[#16181D] overflow-hidden">
             <button
               type="button"
+              aria-expanded={!collapsedCards.workhorse_v2}
               onClick={() => onToggleCard("workhorse_v2")}
               className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#1E2128]/50"
             >
@@ -632,6 +637,7 @@ export function AgentWarRoom({
           <div className="rounded-xl border border-[#8FD694]/40 bg-[#16181D] overflow-hidden">
             <button
               type="button"
+              aria-expanded={!collapsedCards.final_audit}
               onClick={() => onToggleCard("final_audit")}
               className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#1E2128]/50"
             >

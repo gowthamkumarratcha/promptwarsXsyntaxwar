@@ -93,6 +93,7 @@ export function EventCommandForm({
                     key={preset.id}
                     type="button"
                     disabled={isStreaming}
+                    aria-pressed={selected}
                     onClick={() => onSelectPreset(preset)}
                     className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
                       selected
@@ -108,6 +109,7 @@ export function EventCommandForm({
 
             <button
               type="button"
+              aria-expanded={showOptional}
               onClick={() => setShowOptional((prev) => !prev)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#26292E] bg-[#0F1012] px-2.5 py-1 text-xs text-[#9CA3AF] transition-colors hover:text-[#F3F4F6]"
             >
@@ -174,6 +176,7 @@ export function EventCommandForm({
               </label>
               <div className="flex">
                 <select
+                  aria-label="Budget currency"
                   value={form.currency}
                   disabled={isStreaming}
                   onChange={(e) =>
@@ -265,6 +268,7 @@ export function EventCommandForm({
               <div className="lg:col-span-4">
                 <input
                   type="text"
+                  aria-label="Optional event title"
                   value={form.eventName}
                   disabled={isStreaming}
                   onChange={(e) =>
@@ -277,6 +281,7 @@ export function EventCommandForm({
               <div className="lg:col-span-8">
                 <input
                   type="text"
+                  aria-label="Venue constraints and special requests"
                   value={form.notes}
                   disabled={isStreaming}
                   onChange={(e) => onChange({ ...form, notes: e.target.value })}

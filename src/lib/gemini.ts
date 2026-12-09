@@ -63,6 +63,9 @@ function parseApiKeys(): string[] {
   return Array.from(new Set(keys));
 }
 
+/**
+ * Returns true if at least one Gemini API key is configured in GEMINI_API_KEYS or GEMINI_API_KEY.
+ */
 export function isGeminiConfigured(): boolean {
   return parseApiKeys().length > 0;
 }
@@ -113,6 +116,9 @@ function markModelExhausted(
   }
 }
 
+/**
+ * Returns the currently active or prioritized default Gemini model name.
+ */
 export function getConfiguredModelName(): string {
   if (cachedModel && !isModelExhausted(0, cachedModel)) {
     return cachedModel;
@@ -447,6 +453,9 @@ async function callWithModeAndModelFallback(params: {
     : new Error(getErrorMessage(lastError));
 }
 
+/**
+ * Extracts raw JSON from a model response, stripping markdown code fences if present.
+ */
 export function extractJsonText(raw: string): string {
   let cleaned = raw.trim();
 
@@ -490,6 +499,10 @@ function formatZodError(err: z.ZodError): string {
     .join("; ");
 }
 
+/**
+ * Calls Gemini with structured JSON output, automatic model/quota failover,
+ * single-retry JSON/Zod repair, and strict Zod schema validation.
+ */
 export async function generateStructuredJson<T>(
   options: GenerateStructuredOptions<T>
 ): Promise<T> {

@@ -252,6 +252,9 @@ function computeDaysUntilEvent(todayIso: string, eventDateIso: string): number {
   return Math.max(0, Math.round((target - today) / (1000 * 60 * 60 * 24)));
 }
 
+/**
+ * Builds the Stage 1 user prompt for Mastermind with urgency and per-guest economics.
+ */
 export function buildMastermindPrompt(
   input: EventInput,
   todayIso: string
@@ -287,6 +290,9 @@ export function buildMastermindPrompt(
     .join("\n");
 }
 
+/**
+ * Builds the Stage 2 user prompt for Workhorse v1 (incorporating Crisis Mode previousPlan if present).
+ */
 export function buildWorkhorseV1Prompt(
   input: EventInput,
   brief: MastermindBrief,
@@ -322,6 +328,9 @@ export function buildWorkhorseV1Prompt(
     .join("\n");
 }
 
+/**
+ * Builds the Stage 3 user prompt for Devil's Advocate with deterministic findings and v1 plan.
+ */
 export function buildDevilsAdvocatePrompt(
   input: EventInput,
   plan: EventPlan,
@@ -353,6 +362,9 @@ export function buildDevilsAdvocatePrompt(
   ].join("\n");
 }
 
+/**
+ * Builds the Stage 4 user prompt for Workhorse v2 with all deterministic and AI critic issues.
+ */
 export function buildWorkhorseV2Prompt(
   input: EventInput,
   brief: MastermindBrief,
